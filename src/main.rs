@@ -7,15 +7,17 @@ mod ring;
 mod atom;
 mod proton_manager;
 
-// Cell-related modules (not yet integrated into the game)
+// Cell-related modules (fully integrated)
 mod cell_constants;
 mod cell;
+mod cell_manager;
 
 use macroquad::prelude::*;
 use ring::RingManager;
 use atom::AtomManager;
 use proton_manager::ProtonManager;
 use cell::Cell;
+use cell_manager::CellManager;
 use cell_constants as cc;
 use std::collections::HashSet;
 
@@ -340,7 +342,7 @@ async fn main() {
 
     // Game mode
     let mut game_mode = GameMode::Normal;
-    let mut cell: Option<Cell> = None;
+    let mut cell_manager = CellManager::new();
 
     // UI State
     let mut menu_state = MenuState::None;
@@ -478,18 +480,44 @@ async fn main() {
                 }
             },
             GameMode::Cell => {
-                // Cell mode - simple black background with cell
+                // Cell mode - fully integrated physics simulation with cells
                 clear_background(BLACK);
 
-                // Handle cell movement with WASD
-                if let Some(ref mut cell_instance) = cell {
-                    cell_instance.handle_movement();
-                    cell_instance.update(delta_time);
-                    cell_instance.draw();
+                // Update cell manager (cells, environment, physics integration)
+                if !paused {
+                    // Physics integration
+                    cell_manager.integrate_with_protons(&mut proton_manager, delta_time);
+                    cell_manager.integrate_with_atoms(&mut atom_manager);
+                    cell_manager.integrate_with_rings(&ring_manager, delta_time);
+
+                    // Update all systems
+                    cell_manager.update(delta_time, window_size.0, window_size.1);
+                    ring_manager.update(delta_time, window_size);
+                    atom_manager.update(delta_time, ring_manager.get_all_rings(), window_size);
+                    proton_manager.update(delta_time, window_size, &mut atom_manager, &mut ring_manager);
                 }
+
+                // Handle player input for controlled cell
+                cell_manager.handle_player_input();
+
+                // Render everything
+                ring_manager.draw(18);
+                atom_manager.draw(8);
+                proton_manager.draw(24);
+                cell_manager.draw();
 
                 // Draw cell button to allow return to normal mode
                 cell_button_positioned.draw();
+
+                // Show pause indicator
+                if paused {
+                    let pause_text = "PAUSED";
+                    let pause_font_size = 60.0;
+                    let text_dims = measure_text(pause_text, None, pause_font_size as u16, 1.0);
+                    let pause_x = (window_size.0 - text_dims.width) / 2.0;
+                    let pause_y = window_size.1 / 2.0;
+                    draw_text(pause_text, pause_x, pause_y, pause_font_size, RED);
+                }
             },
         }
 
@@ -511,15 +539,18 @@ async fn main() {
             // Handle cell button click (works in both modes)
             if cell_button_positioned.contains_point(mouse_pos.0, mouse_pos.1) {
                 if game_mode == GameMode::Normal {
-                    // Switch to cell mode - create cell at screen center
+                    // Switch to cell mode - initialize cell world
+                    cell_manager = CellManager::new();
                     let center = vec2(window_size.0 / 2.0, window_size.1 / 2.0);
-                    cell = Some(Cell::new(center, cc::NUM_MEMBRANE_COMPONENTS));
+                    let cell_id = cell_manager.spawn_cell(center, cc::NUM_MEMBRANE_COMPONENTS);
+                    cell_manager.player_controlled_cell = Some(0); // Control the first cell
+                    cell_manager.spawn_obstacles(window_size.0, window_size.1);
+                    cell_manager.create_gradient_visualization();
                     game_mode = GameMode::Cell;
                     menu_state = MenuState::None; // Close any open menus
                 } else {
                     // Switch back to normal mode
                     game_mode = GameMode::Normal;
-                    cell = None;
                 }
             } else {
                 match menu_state {

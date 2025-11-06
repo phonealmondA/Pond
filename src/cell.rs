@@ -1,8 +1,141 @@
 // Cell membrane simulation - Cell and MembraneComponent structures
-// Not yet integrated into the main game
+// Fully integrated with growth, division, absorption, and environment interactions
 
 use macroquad::prelude::*;
 use crate::cell_constants::*;
+use macroquad::rand::gen_range;
+
+// Organelle - Mitochondrion (energy production)
+#[derive(Clone)]
+pub struct Mitochondrion {
+    pub angle: f32,  // Angle around the center (0 to 2π)
+    pub phase: f32,  // Animation phase
+}
+
+impl Mitochondrion {
+    pub fn new(angle: f32) -> Self {
+        Mitochondrion {
+            angle,
+            phase: gen_range(0.0, std::f32::consts::TAU),
+        }
+    }
+
+    pub fn update(&mut self, dt: f32) {
+        self.angle += MITOCHONDRIA_ROTATION_SPEED * dt;
+        self.phase += dt * 2.0;
+    }
+
+    pub fn draw(&self, center: Vec2, scale: f32) {
+        let distance = MITOCHONDRIA_ORBIT_RADIUS * scale;
+        let pos = center + Vec2::new(self.angle.cos(), self.angle.sin()) * distance;
+        let radius = MITOCHONDRIA_RADIUS * scale;
+
+        // Draw mitochondrion with pulsing effect
+        let pulse = 0.8 + 0.2 * (self.phase.sin());
+        draw_circle(pos.x, pos.y, radius * pulse, MITOCHONDRIA_COLOR);
+
+        if ORGANELLE_GLOW_ENABLED {
+            draw_circle(pos.x, pos.y, radius * pulse * 1.3, Color::new(1.0, 0.4, 0.2, 0.3));
+        }
+    }
+}
+
+// Organelle - Ribosome (protein synthesis)
+#[derive(Clone)]
+pub struct Ribosome {
+    pub angle: f32,       // Angle around center
+    pub orbit_radius: f32, // Distance from center
+    pub phase: f32,        // Animation phase
+}
+
+impl Ribosome {
+    pub fn new(angle: f32, orbit_radius: f32) -> Self {
+        Ribosome {
+            angle,
+            orbit_radius,
+            phase: gen_range(0.0, std::f32::consts::TAU),
+        }
+    }
+
+    pub fn update(&mut self, dt: f32) {
+        self.angle += dt * 0.1;  // Slow drift
+        self.phase += dt * 3.0;
+    }
+
+    pub fn draw(&self, center: Vec2, scale: f32) {
+        let distance = self.orbit_radius * scale;
+        let pos = center + Vec2::new(self.angle.cos(), self.angle.sin()) * distance;
+        let radius = RIBOSOME_RADIUS * scale;
+
+        draw_circle(pos.x, pos.y, radius, RIBOSOME_COLOR);
+    }
+}
+
+// Absorbed particle being digested
+#[derive(Clone)]
+pub struct AbsorbedParticle {
+    pub position: Vec2,          // Current position (moving toward center)
+    pub energy: f32,             // Energy this particle will provide
+    pub mass: f32,               // Mass this particle will provide
+    pub digestion_progress: f32, // 0.0 to 1.0
+}
+
+impl AbsorbedParticle {
+    pub fn new(position: Vec2, energy: f32, mass: f32) -> Self {
+        AbsorbedParticle {
+            position,
+            energy,
+            mass,
+            digestion_progress: 0.0,
+        }
+    }
+
+    pub fn update(&mut self, center: Vec2, dt: f32) -> bool {
+        // Move toward center
+        let to_center = center - self.position;
+        self.position += to_center * dt * 0.5;
+
+        // Update digestion
+        self.digestion_progress += dt / PARTICLE_DIGESTION_TIME;
+
+        // Return true if fully digested
+        self.digestion_progress >= 1.0
+    }
+
+    pub fn draw(&self) {
+        let alpha = 1.0 - self.digestion_progress;
+        let color = Color::new(0.8, 0.8, 0.2, alpha * 0.8);
+        let radius = 5.0 * (1.0 - self.digestion_progress * 0.5);
+        draw_circle(self.position.x, self.position.y, radius, color);
+    }
+}
+
+// Ion channel in membrane (for permeability visualization)
+#[derive(Clone)]
+pub struct IonChannel {
+    pub circle_angle: f32,  // Position on membrane (0 to 2π)
+    pub is_inner: bool,     // True if on inner membrane
+}
+
+impl IonChannel {
+    pub fn new(circle_angle: f32, is_inner: bool) -> Self {
+        IonChannel {
+            circle_angle,
+            is_inner,
+        }
+    }
+
+    pub fn draw(&self, center: Vec2, scale: f32) {
+        let radius = if self.is_inner {
+            INNER_MEMBRANE_RADIUS * scale
+        } else {
+            OUTER_MEMBRANE_RADIUS * scale
+        };
+
+        let pos = center + Vec2::new(self.circle_angle.cos(), self.circle_angle.sin()) * radius;
+        draw_circle(pos.x, pos.y, ION_CHANNEL_RADIUS, ION_CHANNEL_COLOR);
+    }
+}
 
 // Membrane component - represents one lipid molecule in the cell membrane
 pub struct MembraneComponent {
@@ -63,8 +196,18 @@ impl MembraneComponent {
     }
 }
 
-// Cell with membrane
+// Cell division state
+#[derive(PartialEq, Clone, Copy)]
+pub enum DivisionState {
+    Normal,          // Not dividing
+    Preparing,       // Nucleus duplicating
+    Dividing,        // Membrane pinching
+    Separating(f32), // Daughter cells pushing apart (timer)
+}
+
+// Cell with membrane, organelles, and life functions
 pub struct Cell {
+    // Basic physics
     pub actual_center: Vec2,      // The actual center position (center of mass)
     pub center_velocity: Vec2,    // Velocity of the center
     pub head_position: Vec2,      // The head position (leads ahead during movement for pseudopod formation)
@@ -74,16 +217,69 @@ pub struct Cell {
     pub expansion_radius: f32,    // Invisible expanding force radius (0 = inactive)
     pub expansion_center: Vec2,   // Fixed position of the expansion zone (stays stationary when movement starts)
     pub expansion_active_time: f32, // Time the expansion has been active during movement
+
+    // Membrane
     pub inner_membrane: Vec<MembraneComponent>,
     pub outer_membrane: Vec<MembraneComponent>,
+    pub ion_channels: Vec<IonChannel>,
+
+    // Internal organelles
+    pub mitochondria: Vec<Mitochondrion>,
+    pub ribosomes: Vec<Ribosome>,
+
+    // Life stats
+    pub energy: f32,              // Energy for metabolism and growth
+    pub mass: f32,                // Total mass of the cell
+    pub health: f32,              // Health (0-100)
+    pub age: f32,                 // Age in seconds
+    pub current_radius: f32,      // Current cell radius (for growth/shrink)
+
+    // Absorption system
+    pub absorbed_particles: Vec<AbsorbedParticle>,
+
+    // Division system
+    pub division_state: DivisionState,
+    pub can_divide: bool,
+
+    // ID for tracking
+    pub id: usize,
+    pub is_alive: bool,
 }
 
 impl Cell {
     pub fn new(center: Vec2, num_components: usize) -> Self {
+        Self::new_with_id(center, num_components, 0)
+    }
+
+    pub fn new_with_id(center: Vec2, num_components: usize, id: usize) -> Self {
         let inner_membrane = Self::create_membrane_ring(center, num_components, INNER_MEMBRANE_RADIUS, true);
         let outer_membrane = Self::create_membrane_ring(center, num_components, OUTER_MEMBRANE_RADIUS, false);
 
+        // Create mitochondria
+        let mut mitochondria = Vec::new();
+        for i in 0..NUM_MITOCHONDRIA {
+            let angle = (i as f32 / NUM_MITOCHONDRIA as f32) * std::f32::consts::TAU;
+            mitochondria.push(Mitochondrion::new(angle));
+        }
+
+        // Create ribosomes
+        let mut ribosomes = Vec::new();
+        for _ in 0..NUM_RIBOSOMES {
+            let angle = gen_range(0.0, std::f32::consts::TAU);
+            let orbit_radius = gen_range(RIBOSOME_ORBIT_RADIUS_MIN, RIBOSOME_ORBIT_RADIUS_MAX);
+            ribosomes.push(Ribosome::new(angle, orbit_radius));
+        }
+
+        // Create ion channels
+        let mut ion_channels = Vec::new();
+        for i in 0..ION_CHANNEL_COUNT {
+            let angle = (i as f32 / ION_CHANNEL_COUNT as f32) * std::f32::consts::TAU;
+            let is_inner = i % 2 == 0;
+            ion_channels.push(IonChannel::new(angle, is_inner));
+        }
+
         Cell {
+            // Basic physics
             actual_center: center,
             center_velocity: Vec2::ZERO,
             head_position: center,
@@ -93,8 +289,33 @@ impl Cell {
             expansion_radius: 0.0,
             expansion_center: center,
             expansion_active_time: 0.0,
+
+            // Membrane
             inner_membrane,
             outer_membrane,
+            ion_channels,
+
+            // Internal organelles
+            mitochondria,
+            ribosomes,
+
+            // Life stats
+            energy: INITIAL_CELL_ENERGY,
+            mass: INITIAL_CELL_MASS,
+            health: 100.0,
+            age: 0.0,
+            current_radius: 1.0, // Scale factor
+
+            // Absorption system
+            absorbed_particles: Vec::new(),
+
+            // Division system
+            division_state: DivisionState::Normal,
+            can_divide: false,
+
+            // ID
+            id,
+            is_alive: true,
         }
     }
 
@@ -183,13 +404,62 @@ impl Cell {
     }
 
     pub fn update(&mut self, dt: f32) {
+        // Update age
+        self.age += dt;
+
+        // Metabolism - consume energy
+        self.energy -= METABOLISM_RATE * dt * self.current_radius;
+
+        // Die if out of energy
+        if self.energy <= 0.0 {
+            self.health -= 10.0 * dt;
+            if self.health <= 0.0 {
+                self.is_alive = false;
+                return;
+            }
+        }
+
+        // Update organelles
+        for mito in &mut self.mitochondria {
+            mito.update(dt);
+        }
+        for ribo in &mut self.ribosomes {
+            ribo.update(dt);
+        }
+
+        // Update absorbed particles (digestion)
+        let mut digested_energy = 0.0;
+        let mut digested_mass = 0.0;
+        self.absorbed_particles.retain_mut(|particle| {
+            let is_digested = particle.update(self.actual_center, dt);
+            if is_digested {
+                digested_energy += particle.energy;
+                digested_mass += particle.mass;
+            }
+            !is_digested
+        });
+
+        // Gain energy and mass from digestion
+        self.energy += digested_energy;
+        self.mass += digested_mass;
+
+        // Growth mechanics
+        self.update_growth(dt);
+
+        // Check division conditions
+        self.can_divide = self.current_radius * INNER_MEMBRANE_RADIUS >= DIVISION_SIZE_THRESHOLD
+                          && self.energy >= DIVISION_ENERGY_THRESHOLD
+                          && self.division_state == DivisionState::Normal;
+
+        // Update physics
         self.update_head_physics(dt);
         self.update_center_physics(dt);
         self.update_expansion_state(dt);
 
         // Apply forces to membrane
-        Self::apply_head_push_forces(&mut self.inner_membrane, self.head_position, dt);
-        Self::apply_head_push_forces(&mut self.outer_membrane, self.head_position, dt);
+        let scale = self.current_radius;
+        Self::apply_head_push_forces(&mut self.inner_membrane, self.head_position, dt, scale);
+        Self::apply_head_push_forces(&mut self.outer_membrane, self.head_position, dt, scale);
 
         if self.expansion_radius > 0.0 {
             Self::apply_expansion_forces(&mut self.inner_membrane, self.expansion_center, self.expansion_radius, dt);
@@ -206,18 +476,100 @@ impl Cell {
             Vec2::ZERO
         };
 
-        Self::update_membrane_ring(&mut self.inner_membrane, self.actual_center, self.head_position, movement_direction, INNER_DESIRED_NEIGHBOR_DISTANCE, dt);
-        Self::update_membrane_ring(&mut self.outer_membrane, self.actual_center, self.head_position, movement_direction, OUTER_DESIRED_NEIGHBOR_DISTANCE, dt);
+        let inner_distance = INNER_DESIRED_NEIGHBOR_DISTANCE * scale;
+        let outer_distance = OUTER_DESIRED_NEIGHBOR_DISTANCE * scale;
+
+        Self::update_membrane_ring(&mut self.inner_membrane, self.actual_center, self.head_position, movement_direction, inner_distance, dt);
+        Self::update_membrane_ring(&mut self.outer_membrane, self.actual_center, self.head_position, movement_direction, outer_distance, dt);
     }
 
-    fn apply_head_push_forces(membrane: &mut Vec<MembraneComponent>, head_center: Vec2, dt: f32) {
+    fn update_growth(&mut self, dt: f32) {
+        // Target radius based on mass
+        let target_radius = (self.mass / INITIAL_CELL_MASS).sqrt();
+        let target_radius = target_radius.min(MAX_CELL_RADIUS / INNER_MEMBRANE_RADIUS);
+
+        // Grow or shrink toward target
+        if self.current_radius < target_radius && self.energy > GROWTH_ENERGY_COST * dt {
+            let growth = GROWTH_RATE * dt / INNER_MEMBRANE_RADIUS;
+            self.current_radius += growth;
+            self.energy -= GROWTH_ENERGY_COST * dt;
+        } else if self.current_radius > target_radius {
+            // Shrink if too big for mass
+            let shrink = GROWTH_RATE * dt / INNER_MEMBRANE_RADIUS * 0.5;
+            self.current_radius -= shrink;
+            self.current_radius = self.current_radius.max(0.5);
+        }
+
+        // Clamp radius
+        self.current_radius = self.current_radius.clamp(0.5, MAX_CELL_RADIUS / INNER_MEMBRANE_RADIUS);
+    }
+
+    // Absorb a particle (called externally by CellManager)
+    pub fn absorb_particle(&mut self, position: Vec2, energy: f32, mass: f32) {
+        self.absorbed_particles.push(AbsorbedParticle::new(position, energy, mass));
+    }
+
+    // Check if point is inside cell membrane
+    pub fn contains_point(&self, point: Vec2) -> bool {
+        let distance = (point - self.actual_center).length();
+        distance < OUTER_MEMBRANE_RADIUS * self.current_radius
+    }
+
+    // Get outer radius
+    pub fn get_outer_radius(&self) -> f32 {
+        OUTER_MEMBRANE_RADIUS * self.current_radius
+    }
+
+    // Get inner radius
+    pub fn get_inner_radius(&self) -> f32 {
+        INNER_MEMBRANE_RADIUS * self.current_radius
+    }
+
+    // Initiate cell division - returns new daughter cell
+    pub fn try_divide(&mut self) -> Option<Cell> {
+        if !self.can_divide {
+            return None;
+        }
+
+        // Consume energy for division
+        self.energy -= DIVISION_ENERGY_COST;
+
+        // Split mass and energy
+        self.mass *= 0.5;
+        self.energy *= 0.5;
+
+        // Reset size
+        self.current_radius = 1.0;
+
+        // Create daughter cell offset from this one
+        let offset = Vec2::new(50.0, 0.0);
+        let daughter_center = self.actual_center + offset;
+
+        let mut daughter = Cell::new_with_id(daughter_center, self.inner_membrane.len(), self.id + 1);
+        daughter.mass = self.mass;
+        daughter.energy = self.energy;
+        daughter.current_radius = 1.0;
+
+        // Give both cells separation velocity
+        let separation_dir = offset.normalize();
+        self.center_velocity -= separation_dir * 50.0;
+        daughter.center_velocity = separation_dir * 50.0;
+
+        self.division_state = DivisionState::Separating(DIVISION_SEPARATION_TIME);
+        daughter.division_state = DivisionState::Separating(DIVISION_SEPARATION_TIME);
+
+        Some(daughter)
+    }
+
+    fn apply_head_push_forces(membrane: &mut Vec<MembraneComponent>, head_center: Vec2, dt: f32, scale: f32) {
         for component in membrane.iter_mut() {
             let to_component = component.position - head_center;
             let distance = to_component.length();
+            let scaled_head_radius = HEAD_RADIUS * scale;
 
-            if distance > 0.0 && distance < HEAD_RADIUS {
+            if distance > 0.0 && distance < scaled_head_radius {
                 let push_direction = to_component / distance;
-                let penetration = HEAD_RADIUS - distance;
+                let penetration = scaled_head_radius - distance;
                 component.velocity += push_direction * penetration * HEAD_PUSH_FORCE * dt;
             }
         }
@@ -403,15 +755,43 @@ impl Cell {
     }
 
     pub fn draw(&self) {
+        let scale = self.current_radius;
+
         // Draw expansion zone if active (blue circle stays stationary)
         if self.expansion_radius > 0.0 {
             draw_circle(self.expansion_center.x, self.expansion_center.y, self.expansion_radius, EXPANSION_ZONE_COLOR);
             draw_circle_lines(self.expansion_center.x, self.expansion_center.y, self.expansion_radius, EXPANSION_ZONE_BORDER_WIDTH, EXPANSION_ZONE_BORDER_COLOR);
         }
 
-        // Draw head zone
-        draw_circle(self.head_position.x, self.head_position.y, HEAD_RADIUS, HEAD_ZONE_COLOR);
-        draw_circle_lines(self.head_position.x, self.head_position.y, HEAD_RADIUS, HEAD_ZONE_BORDER_WIDTH, HEAD_ZONE_BORDER_COLOR);
+        // Draw membrane glow
+        if MEMBRANE_GLOW_ENABLED {
+            let glow_radius = (OUTER_MEMBRANE_RADIUS + MEMBRANE_GLOW_RADIUS) * scale;
+            draw_circle(self.actual_center.x, self.actual_center.y, glow_radius, MEMBRANE_GLOW_COLOR);
+        }
+
+        // Draw cytoplasm background
+        let inner_radius = INNER_MEMBRANE_RADIUS * scale;
+        draw_circle(self.actual_center.x, self.actual_center.y, inner_radius, Color::new(0.1, 0.1, 0.15, 0.6));
+
+        // Draw nucleus
+        let nucleus_radius = NUCLEUS_RADIUS * scale;
+        draw_circle(self.actual_center.x, self.actual_center.y, nucleus_radius, NUCLEUS_COLOR);
+        draw_circle_lines(self.actual_center.x, self.actual_center.y, nucleus_radius, NUCLEUS_BORDER_WIDTH, NUCLEUS_BORDER_COLOR);
+
+        // Draw mitochondria
+        for mito in &self.mitochondria {
+            mito.draw(self.actual_center, scale);
+        }
+
+        // Draw ribosomes
+        for ribo in &self.ribosomes {
+            ribo.draw(self.actual_center, scale);
+        }
+
+        // Draw absorbed particles being digested
+        for particle in &self.absorbed_particles {
+            particle.draw();
+        }
 
         // Draw membrane components
         for component in &self.inner_membrane {
@@ -421,8 +801,84 @@ impl Cell {
             component.draw();
         }
 
+        // Draw ion channels
+        for channel in &self.ion_channels {
+            channel.draw(self.actual_center, scale);
+        }
+
+        // Draw head zone
+        let head_radius = HEAD_RADIUS * scale;
+        draw_circle(self.head_position.x, self.head_position.y, head_radius, HEAD_ZONE_COLOR);
+        draw_circle_lines(self.head_position.x, self.head_position.y, head_radius, HEAD_ZONE_BORDER_WIDTH, HEAD_ZONE_BORDER_COLOR);
+
         // Draw center markers for reference
         draw_circle(self.actual_center.x, self.actual_center.y, CENTER_MARKER_RADIUS, GREEN);
         draw_circle(self.head_position.x, self.head_position.y, CENTER_MARKER_RADIUS, RED);
+
+        // Draw health and energy bars
+        if HEALTH_INDICATOR_ENABLED || ENERGY_INDICATOR_ENABLED {
+            self.draw_status_bars();
+        }
+
+        // Draw division indicator
+        if self.can_divide {
+            let indicator_pos = self.actual_center - Vec2::new(0.0, OUTER_MEMBRANE_RADIUS * scale + 30.0);
+            draw_text("READY TO DIVIDE", indicator_pos.x - 50.0, indicator_pos.y, 16.0, YELLOW);
+        }
+    }
+
+    fn draw_status_bars(&self) {
+        let bar_y_offset = -OUTER_MEMBRANE_RADIUS * self.current_radius - 50.0;
+        let bar_width = 100.0;
+        let bar_height = 8.0;
+        let bar_x = self.actual_center.x - bar_width / 2.0;
+
+        // Energy bar
+        if ENERGY_INDICATOR_ENABLED {
+            let energy_y = self.actual_center.y + bar_y_offset;
+            let energy_percent = (self.energy / (DIVISION_ENERGY_THRESHOLD * 1.2)).min(1.0);
+
+            // Background
+            draw_rectangle(bar_x, energy_y, bar_width, bar_height, Color::new(0.2, 0.2, 0.2, 0.8));
+
+            // Energy fill
+            let energy_color = if self.energy > DIVISION_ENERGY_THRESHOLD {
+                Color::new(0.0, 1.0, 0.8, 0.9)
+            } else {
+                Color::new(1.0, 0.8, 0.0, 0.9)
+            };
+            draw_rectangle(bar_x, energy_y, bar_width * energy_percent, bar_height, energy_color);
+
+            // Border
+            draw_rectangle_lines(bar_x, energy_y, bar_width, bar_height, 1.0, WHITE);
+
+            // Label
+            draw_text("Energy", bar_x, energy_y - 2.0, 14.0, WHITE);
+        }
+
+        // Health bar
+        if HEALTH_INDICATOR_ENABLED {
+            let health_y = self.actual_center.y + bar_y_offset + 15.0;
+            let health_percent = (self.health / 100.0).min(1.0);
+
+            // Background
+            draw_rectangle(bar_x, health_y, bar_width, bar_height, Color::new(0.2, 0.2, 0.2, 0.8));
+
+            // Health fill
+            let health_color = if self.health > 70.0 {
+                Color::new(0.0, 1.0, 0.0, 0.9)
+            } else if self.health > 30.0 {
+                Color::new(1.0, 1.0, 0.0, 0.9)
+            } else {
+                Color::new(1.0, 0.0, 0.0, 0.9)
+            };
+            draw_rectangle(bar_x, health_y, bar_width * health_percent, bar_height, health_color);
+
+            // Border
+            draw_rectangle_lines(bar_x, health_y, bar_width, bar_height, 1.0, WHITE);
+
+            // Label
+            draw_text("Health", bar_x, health_y - 2.0, 14.0, WHITE);
+        }
     }
 }

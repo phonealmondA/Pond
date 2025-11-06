@@ -85,3 +85,116 @@ pub const EXPANSION_PUSH_FORCE: f32 = 800.0;   // How strongly the expansion zon
 pub const EXPANSION_INITIAL_RADIUS: f32 = 40.0;  // Starting radius when expansion begins
 pub const EXPANSION_PERSIST_TIME: f32 = 1.5;  // How long expansion zone stays active after movement starts (seconds)
 pub const STATIONARY_DELAY: f32 = 0.001;     // Seconds head must be stationary before reforming to circle
+
+// =============================================================================
+// INTERNAL ORGANELLES
+// =============================================================================
+
+// Nucleus
+pub const NUCLEUS_RADIUS: f32 = 25.0;  // Radius of the nucleus
+pub const NUCLEUS_COLOR: Color = Color::new(0.6, 0.3, 0.8, 0.8);  // Purple
+pub const NUCLEUS_BORDER_COLOR: Color = Color::new(0.8, 0.5, 1.0, 1.0);  // Light purple
+pub const NUCLEUS_BORDER_WIDTH: f32 = 2.0;
+
+// Mitochondria
+pub const NUM_MITOCHONDRIA: usize = 8;  // Number of mitochondria per cell
+pub const MITOCHONDRIA_RADIUS: f32 = 8.0;  // Radius of each mitochondrion
+pub const MITOCHONDRIA_COLOR: Color = Color::new(1.0, 0.4, 0.2, 0.9);  // Orange-red
+pub const MITOCHONDRIA_ORBIT_RADIUS: f32 = 50.0;  // Distance from center
+pub const MITOCHONDRIA_ROTATION_SPEED: f32 = 0.3;  // Rotation speed around center
+
+// Ribosomes
+pub const NUM_RIBOSOMES: usize = 20;  // Number of ribosomes
+pub const RIBOSOME_RADIUS: f32 = 2.5;  // Radius of each ribosome
+pub const RIBOSOME_COLOR: Color = Color::new(0.4, 0.8, 0.4, 0.7);  // Green
+pub const RIBOSOME_ORBIT_RADIUS_MIN: f32 = 30.0;  // Minimum orbit radius
+pub const RIBOSOME_ORBIT_RADIUS_MAX: f32 = 70.0;  // Maximum orbit radius
+
+// =============================================================================
+// ABSORPTION MECHANICS
+// =============================================================================
+
+pub const ABSORPTION_RANGE: f32 = 15.0;  // Distance from membrane to absorb particles
+pub const ABSORPTION_PULL_FORCE: f32 = 500.0;  // Force pulling particles toward membrane
+pub const PARTICLE_DIGESTION_TIME: f32 = 2.0;  // Time to digest absorbed particle (seconds)
+pub const ENERGY_PER_PROTON: f32 = 50.0;  // Energy gained per absorbed proton
+pub const MASS_PER_PROTON: f32 = 1.0;  // Mass gained per absorbed proton
+
+// =============================================================================
+// GROWTH MECHANICS
+// =============================================================================
+
+pub const INITIAL_CELL_ENERGY: f32 = 500.0;  // Starting energy for new cells
+pub const INITIAL_CELL_MASS: f32 = 100.0;  // Starting mass for new cells
+pub const GROWTH_ENERGY_COST: f32 = 10.0;  // Energy consumed per unit of growth
+pub const GROWTH_RATE: f32 = 2.0;  // Radius growth rate (units per second when growing)
+pub const MAX_CELL_RADIUS: f32 = 200.0;  // Maximum cell radius before forced division
+pub const METABOLISM_RATE: f32 = 5.0;  // Energy consumed per second (passive)
+
+// =============================================================================
+// CELL DIVISION (MITOSIS)
+// =============================================================================
+
+pub const DIVISION_SIZE_THRESHOLD: f32 = 150.0;  // Minimum radius to divide
+pub const DIVISION_ENERGY_THRESHOLD: f32 = 1000.0;  // Minimum energy to divide
+pub const DIVISION_ENERGY_COST: f32 = 400.0;  // Energy consumed during division
+pub const DIVISION_SEPARATION_FORCE: f32 = 800.0;  // Force pushing daughter cells apart
+pub const DIVISION_SEPARATION_TIME: f32 = 1.5;  // Duration of separation phase (seconds)
+
+// =============================================================================
+// PHYSICS INTEGRATION
+// =============================================================================
+
+pub const RING_DAMAGE_PER_HIT: f32 = 5.0;  // Damage from ring collision
+pub const RING_ENERGY_ABSORPTION: f32 = 2.0;  // Energy absorbed from ring collision
+pub const ATOM_ABSORPTION_BONUS: f32 = 20.0;  // Extra energy from absorbing atoms
+pub const CELL_RING_PUSH_FORCE: f32 = 300.0;  // Force from rings pushing membrane
+
+// =============================================================================
+// ENVIRONMENT INTERACTIONS
+// =============================================================================
+
+// Chemical gradient
+pub const GRADIENT_ENABLED: bool = true;
+pub const GRADIENT_CENTER: (f32, f32) = (640.0, 360.0);  // Center of nutrient gradient (screen center)
+pub const GRADIENT_STRENGTH: f32 = 50.0;  // Force strength from gradient
+pub const GRADIENT_MAX_DISTANCE: f32 = 500.0;  // Distance at which gradient has no effect
+
+// Obstacles
+pub const NUM_OBSTACLES: usize = 5;  // Number of circular obstacles
+pub const OBSTACLE_RADIUS_MIN: f32 = 30.0;
+pub const OBSTACLE_RADIUS_MAX: f32 = 60.0;
+pub const OBSTACLE_COLOR: Color = Color::new(0.5, 0.5, 0.5, 0.8);  // Gray
+pub const OBSTACLE_REPULSION_FORCE: f32 = 1000.0;  // Force pushing cells away from obstacles
+
+// Borders
+pub const BORDER_BEHAVIOR: BorderBehavior = BorderBehavior::Wrap;  // Wrap, Bounce, or None
+pub const BORDER_BOUNCE_DAMPING: f32 = 0.7;  // Velocity damping on bounce
+
+#[derive(PartialEq, Clone, Copy)]
+pub enum BorderBehavior {
+    Wrap,    // Wrap to opposite side
+    Bounce,  // Bounce off walls
+    None,    // Pass through
+}
+
+// =============================================================================
+// MEMBRANE PERMEABILITY
+// =============================================================================
+
+pub const MEMBRANE_PERMEABILITY: f32 = 0.3;  // Chance (0-1) for small particles to pass through
+pub const SELECTIVE_ABSORPTION: bool = true;  // If true, only absorb beneficial particles
+pub const ION_CHANNEL_COUNT: usize = 12;  // Number of ion channels in membrane
+pub const ION_CHANNEL_RADIUS: f32 = 2.0;  // Visual size of ion channels
+pub const ION_CHANNEL_COLOR: Color = Color::new(0.0, 1.0, 1.0, 0.6);  // Cyan
+
+// =============================================================================
+// VISUAL IMPROVEMENTS
+// =============================================================================
+
+pub const MEMBRANE_GLOW_ENABLED: bool = true;
+pub const MEMBRANE_GLOW_COLOR: Color = Color::new(0.3, 0.6, 1.0, 0.2);
+pub const MEMBRANE_GLOW_RADIUS: f32 = 5.0;
+pub const ORGANELLE_GLOW_ENABLED: bool = true;
+pub const ENERGY_INDICATOR_ENABLED: bool = true;  // Show energy bar above cell
+pub const HEALTH_INDICATOR_ENABLED: bool = true;  // Show health bar above cell
